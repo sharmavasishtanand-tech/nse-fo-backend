@@ -1,5 +1,4 @@
 import os
-import math
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Optional
@@ -12,7 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-app = FastAPI(title="NSE F&O Dynamic Scanner Backend")
+app = FastAPI(title="NSE F&O Dynamic Scanner Backend v3")
 
 app.add_middleware(
     CORSMiddleware,
@@ -54,31 +53,39 @@ WATCHLIST = [
 ]
 
 
-def get_next_expiries() -> Dict[str, str]:
+def get_next_tuesday_expiries() -> Dict[str, str]:
+    """
+    Effective Sep 1, 2025, NSE F&O expiry day is TUESDAY (not Thursday):
+      - Weekly expiry (NIFTY 50 only): Every Tuesday
+      - Monthly expiry (BANKNIFTY, FINNIFTY & all individual stocks): Last Tuesday of the month
+    """
     now = datetime.now()
-    days_until_thu = (3 - now.weekday()) % 7 or 7
-    weekly = now + timedelta(days=days_until_thu)
+    # Tuesday is weekday() == 1
+    days_until_tue = (1 - now.weekday()) % 7
+    if days_until_tue == 0 and now.hour >= 15:
+        days_until_tue = 7
+    weekly_tue = now + timedelta(days=days_until_tue)
 
-    # Last Thursday of current or next month
-    if now.month == 12:
-        last_day = datetime(now.year + 1, 1, 1) - timedelta(days=1)
-    else:
-        last_day = datetime(now.year, now.month + 1, 1) - timedelta(days=1)
-    while last_day.weekday() != 3:
-        last_day -= timedelta(days=1)
-    if last_day < now:
-        if now.month == 11:
-            last_day = datetime(now.year + 1, 1, 1) - timedelta(days=1)
-        elif now.month == 12:
-            last_day = datetime(now.year + 1, 2, 1) - timedelta(days=1)
+    # Helper to find last Tuesday of a given (year, month)
+    def last_tuesday(year: int, month: int) -> datetime:
+        if month == 12:
+            d = datetime(year + 1, 1, 1) - timedelta(days=1)
         else:
-            last_day = datetime(now.year, now.month + 2, 1) - timedelta(days=1)
-        while last_day.weekday() != 3:
-            last_day -= timedelta(days=1)
+            d = datetime(year, month + 1, 1) - timedelta(days=1)
+        while d.weekday() != 1:
+            d -= timedelta(days=1)
+        return d
+
+    monthly_tue = last_tuesday(now.year, now.month)
+    # Roll forward to next month if this month's last Tuesday has already passed
+    if monthly_tue.date() < now.date() or (monthly_tue.date() == now.date() and now.hour >= 15):
+        next_month = 1 if now.month == 12 else now.month + 1
+        next_year = now.year + 1 if now.month == 12 else now.year
+        monthly_tue = last_tuesday(next_year, next_month)
 
     return {
-        "weekly": weekly.strftime("%d %b %Y"),
-        "monthly": last_day.strftime("%d %b %Y"),
+        "weekly": weekly_tue.strftime("%d %b %Y"),
+        "monthly": monthly_tue.strftime("%d %b %Y"),
     }
 
 
@@ -86,7 +93,6 @@ def compute_indicators(candles: List[list]) -> Optional[Dict]:
     if not candles or len(candles) < 22:
         return None
 
-    # Upstox returns newest candle first: [timestamp, open, high, low, close, volume, oi]
     df = pd.DataFrame(candles, columns=["ts", "open", "high", "low", "close", "volume", "oi"])
     df = df.iloc[::-1].reset_index(drop=True)
 
@@ -110,7 +116,6 @@ def compute_indicators(candles: List[list]) -> Optional[Dict]:
     rsi = float(last["rsi14"])
     vwap = float(last["vwap"])
 
-    # Momentum & trend score (0–100 scale)
     ema_gap_pct = abs((ema9 - ema21) / max(ema21, 1e-6)) * 100
     vwap_gap_pct = abs((ltp - vwap) / max(vwap, 1e-6)) * 100
     rsi_strength = abs(rsi - 50)
@@ -156,28 +161,41 @@ def fetch_instrument_setup(item: Dict, expiries: Dict[str, str]) -> Optional[Dic
     atm_strike = int(round(ltp / step) * step)
     opt_type = metrics["opt"]
 
-    # Classify trade type by momentum score
+    # ONLY NIFTY 50 has weekly Tuesday options on NSE.
+    # BANKNIFTY, FINNIFTY, and all individual stocks are MONTHLY ONLY (last Tuesday).
+    is_nifty_weekly = (item["symbol"] == "NIFTY 50")
     score = metrics["score"]
+
     if score >= 55:
         trade_type = "Intraday"
         duration = "1-3 hrs"
-        expiry = expiries["weekly"] if "NIFTY" in item["symbol"] else expiries["monthly"]
+        expiry = expiries["weekly"] if is_nifty_weekly else expiries["monthly"]
         target_mult, sl_mult = 1.32, 0.82
+        risk_level = "High"
+        risk_note = "Fast intraday swing; strict SL required"
     elif score >= 32:
         trade_type = "BTST"
         duration = "Overnight"
         expiry = expiries["monthly"]
         target_mult, sl_mult = 1.38, 0.80
+        risk_level = "Medium-High"
+        risk_note = "Overnight gap risk & theta decay"
     else:
         trade_type = "Delivery"
         duration = "3-6 days"
         expiry = expiries["monthly"]
         target_mult, sl_mult = 1.48, 0.76
+        risk_level = "Medium"
+        risk_note = "Multi-day time decay; verify physical delivery rules"
 
-    # Estimated ATM option premium (~1.6%–2.2% of spot) for display sizing
     est_premium = round(max(10.0, ltp * (0.011 if "NIFTY" in item["symbol"] else 0.022)), 2)
     target = round(est_premium * target_mult, 2)
     sl = round(est_premium * sl_mult, 2)
+
+    profit_potential = round((target - est_premium) * item["lot"], 2)
+    max_loss_at_sl = round((est_premium - sl) * item["lot"], 2)
+    investment = round(est_premium * item["lot"], 2)
+    roi_pct = round(((target - est_premium) / est_premium) * 100, 1)
 
     return {
         "symbol": item["symbol"],
@@ -189,6 +207,12 @@ def fetch_instrument_setup(item: Dict, expiries: Dict[str, str]) -> Optional[Dic
         "buy": est_premium,
         "sell": target,
         "sl": sl,
+        "investment": investment,
+        "profit_potential": profit_potential,
+        "max_loss_at_sl": max_loss_at_sl,
+        "roi_pct": roi_pct,
+        "risk_level": risk_level,
+        "risk_note": risk_note,
         "duration": duration,
         "liveLtp": ltp,
         "signal": metrics["signal"],
@@ -204,14 +228,15 @@ def fetch_instrument_setup(item: Dict, expiries: Dict[str, str]) -> Optional[Dic
 def health_check():
     return {
         "status": "ok",
-        "message": "NSE F&O Dynamic Scanner Backend is running",
+        "message": "NSE F&O Dynamic Scanner Backend v3 (Tuesday Expiry Rules)",
         "token_configured": bool(UPSTOX_ACCESS_TOKEN),
+        "expiries": get_next_tuesday_expiries(),
     }
 
 
 @app.get("/api/snapshot")
 def get_snapshot():
-    expiries = get_next_expiries()
+    expiries = get_next_tuesday_expiries()
     results = []
 
     with ThreadPoolExecutor(max_workers=8) as executor:
@@ -228,13 +253,14 @@ def get_snapshot():
             "items": [],
         }
 
-    # Sort dynamically by highest momentum score and return top 10
-    results.sort(key=lambda x: x["score"], reverse=True)
+    # Sort dynamically by highest PROFIT POTENTIAL (INR per lot) first
+    results.sort(key=lambda x: x["profit_potential"], reverse=True)
     top_10 = results[:10]
 
     return {
         "status": "live",
         "scanned_count": len(results),
         "updated_at": datetime.now().strftime("%H:%M:%S IST"),
+        "expiries": expiries,
         "items": top_10,
     }
