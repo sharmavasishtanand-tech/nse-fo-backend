@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NSE F&O" />
-  <title>SMJ-NSE F&amp;O Mobile Advisor</title>
+  <title>NSE F&amp;O Mobile Advisor</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -23,232 +23,99 @@
       --purple: #a78bfa;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
-    body {
-      margin: 0;
-      padding: 0 0 88px 0;
-      background: var(--bg);
-      color: var(--text);
-      font-size: 14px;
-    }
+    body { margin: 0; padding: 0 0 88px 0; background: var(--bg); color: var(--text); font-size: 14px; }
 
-    /* Sticky Top Header */
     .app-header {
-      position: sticky;
-      top: 0;
-      z-index: 50;
+      position: sticky; top: 0; z-index: 50;
       background: rgba(11, 17, 32, 0.94);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
       padding: 12px 14px 10px;
       padding-top: max(12px, env(safe-area-inset-top));
     }
-    .header-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
+    .header-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .app-title { margin: 0; font-size: 1.12rem; font-weight: 800; letter-spacing: -0.02em; }
     .app-sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
     .badge {
-      padding: 4px 9px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.68rem;
-      white-space: nowrap;
-      border: 1px solid var(--green);
-      background: rgba(16,185,129,.16);
-      color: var(--green);
+      padding: 4px 9px; border-radius: 999px; font-weight: 700; font-size: 0.68rem; white-space: nowrap;
+      border: 1px solid var(--amber); background: rgba(245,158,11,.16); color: var(--amber);
     }
+    .badge.live { border-color: var(--green); background: rgba(16,185,129,.16); color: var(--green); }
 
-    /* Horizontal Swipe Filter Pills */
-    .filter-scroll {
-      display: flex;
-      gap: 8px;
-      overflow-x: auto;
-      padding-top: 10px;
-      scrollbar-width: none;
-    }
+    .filter-scroll { display: flex; gap: 8px; overflow-x: auto; padding-top: 10px; scrollbar-width: none; }
     .filter-scroll::-webkit-scrollbar { display: none; }
     .pill {
-      flex: 0 0 auto;
-      padding: 7px 14px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      font-size: 0.78rem;
-      font-weight: 600;
-      cursor: pointer;
+      flex: 0 0 auto; padding: 7px 14px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+      font-size: 0.78rem; font-weight: 600; cursor: pointer;
     }
-    .pill.active {
-      background: var(--blue);
-      color: #0b1120;
-      border-color: var(--blue);
-      font-weight: 700;
-    }
+    .pill.active { background: var(--blue); color: #0b1120; border-color: var(--blue); font-weight: 700; }
 
     .content { padding: 12px 14px; max-width: 680px; margin: 0 auto; }
-
-    .meta-strip {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.74rem;
-      color: var(--muted);
-      margin-bottom: 10px;
-      padding: 0 2px;
-    }
+    .meta-strip { display: flex; justify-content: space-between; align-items: center; font-size: 0.74rem; color: var(--muted); margin-bottom: 10px; padding: 0 2px; }
 
     .notice {
-      background: rgba(245,158,11,.1);
-      border: 1px solid rgba(245,158,11,.3);
-      color: #fde68a;
-      padding: 9px 12px;
-      border-radius: 10px;
-      font-size: 0.74rem;
-      line-height: 1.4;
-      margin-bottom: 12px;
+      background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3);
+      color: #fde68a; padding: 9px 12px; border-radius: 10px; font-size: 0.74rem; line-height: 1.4; margin-bottom: 12px;
     }
 
-    /* Backend Config Toggle */
     .config-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin-bottom: 12px;
-      display: none;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 12px; display: none;
     }
     .config-box.open { display: block; }
     .config-box label { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 6px; }
     .config-row { display: flex; gap: 8px; }
     .config-box input {
-      flex: 1;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 8px 10px;
-      color: var(--text);
-      font-size: 0.8rem;
+      flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
+      padding: 8px 10px; color: var(--text); font-size: 0.8rem;
     }
-    .config-box button {
-      background: var(--blue);
-      color: #0b1120;
-      border: none;
-      border-radius: 7px;
-      padding: 0 14px;
-      font-weight: 700;
-      font-size: 0.8rem;
-    }
+    .config-box button { background: var(--blue); color: #0b1120; border: none; border-radius: 7px; padding: 0 14px; font-weight: 700; font-size: 0.8rem; }
 
-    /* Mobile Trade Cards */
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px;
-      margin-bottom: 12px;
-    }
-    .card-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 10px;
-    }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
     .sym-wrap { display: flex; align-items: center; gap: 8px; }
     .rank-num {
-      width: 24px;
-      height: 24px;
-      border-radius: 7px;
-      background: var(--surface-alt);
-      color: var(--muted);
-      font-size: 0.75rem;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      width: 24px; height: 24px; border-radius: 7px; background: var(--surface-alt); color: var(--muted);
+      font-size: 0.75rem; font-weight: 700; display: flex; align-items: center; justify-content: center;
     }
     .sym { font-size: 1rem; font-weight: 800; }
     .strike-line { font-size: 0.84rem; font-weight: 700; margin-top: 2px; }
     .dir-ce { color: var(--green); }
     .dir-pe { color: var(--red); }
 
-    .type-tag {
-      padding: 4px 9px;
-      border-radius: 6px;
-      font-size: 0.68rem;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
+    .type-tag { padding: 4px 9px; border-radius: 6px; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; }
     .t-intraday { background: rgba(56,189,248,.16); color: var(--blue); }
     .t-btst { background: rgba(167,139,250,.18); color: var(--purple); }
     .t-delivery { background: rgba(245,158,11,.16); color: var(--amber); }
 
-    /* Price Grid */
     .price-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px;
-      margin-bottom: 10px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; margin-bottom: 10px;
     }
     .metric-label { font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
     .metric-val { font-size: 0.92rem; font-weight: 800; margin-top: 2px; }
     .pos { color: var(--green); }
     .neg { color: var(--red); }
 
-    /* Details Row */
-    .card-foot {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-      font-size: 0.78rem;
-      color: var(--muted);
-      padding-top: 4px;
+    .tech-strip {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; font-size: 0.7rem; color: var(--muted);
     }
-    .card-foot strong { color: var(--text); }
-    .profit-pill {
-      background: rgba(16,185,129,.14);
-      color: var(--green);
-      padding: 4px 9px;
-      border-radius: 7px;
-      font-weight: 700;
-      font-size: 0.78rem;
-    }
+    .tech-chip { background: var(--surface-alt); border-radius: 6px; padding: 3px 7px; }
 
-    /* Sticky Bottom Action Bar */
+    .card-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.78rem; color: var(--muted); padding-top: 4px; }
+    .card-foot strong { color: var(--text); }
+    .profit-pill { background: rgba(16,185,129,.14); color: var(--green); padding: 4px 9px; border-radius: 7px; font-weight: 700; font-size: 0.78rem; }
+
     .bottom-bar {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 60;
-      background: rgba(19, 28, 49, 0.96);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-top: 1px solid var(--border);
-      padding: 10px 14px;
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+      background: rgba(19, 28, 49, 0.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border); padding: 10px 14px;
       padding-bottom: max(12px, env(safe-area-inset-bottom));
-      display: grid;
-      grid-template-columns: 1.4fr 1fr 0.7fr;
-      gap: 8px;
+      display: grid; grid-template-columns: 1.4fr 1fr 0.7fr; gap: 8px;
     }
-    .btn {
-      border: none;
-      border-radius: 10px;
-      padding: 12px 10px;
-      font-size: 0.84rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
+    .btn { border: none; border-radius: 10px; padding: 12px 10px; font-size: 0.84rem; font-weight: 700; cursor: pointer; }
     .btn-primary { background: var(--blue); color: #0b1120; }
     .btn-secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
   </style>
@@ -258,9 +125,9 @@
     <div class="header-top">
       <div>
         <h1 class="app-title">NSE F&amp;O Mobile Advisor</h1>
-        <div class="app-sub">Top 10 Intraday, BTST &amp; Delivery Setups</div>
+        <div class="app-sub">Dynamic Top 10 Momentum Scanner</div>
       </div>
-      <span id="statusBadge" class="badge">READY</span>
+      <span id="statusBadge" class="badge">SNAPSHOT</span>
     </div>
     <div class="filter-scroll">
       <button class="pill active" data-filter="ALL" onclick="setFilter('ALL')">All (10)</button>
@@ -273,11 +140,11 @@
   <main class="content">
     <div class="meta-strip">
       <span id="lastScan">Last Scan: &mdash;</span>
-      <span id="dataSource">Instant Snapshot</span>
+      <span id="dataSource">Snapshot Mode</span>
     </div>
 
     <div id="configBox" class="config-box">
-      <label for="apiUrlInput">Optional: Live Backend URL (e.g., https://your-app.onrender.com/api/snapshot)</label>
+      <label for="apiUrlInput">Live Backend URL (e.g., https://your-app.onrender.com/api/snapshot)</label>
       <div class="config-row">
         <input id="apiUrlInput" type="url" placeholder="https://.../api/snapshot" />
         <button onclick="saveApiUrl()">Save</button>
@@ -285,7 +152,7 @@
     </div>
 
     <div class="notice">
-      <strong>Mobile Tip:</strong> Add this page to your iPhone/Android Home Screen for an app-like view. Verify live option premiums &amp; margins on your broker app before trading.
+      <strong>Dynamic Mode:</strong> When connected to your Render backend, this page ranks 25 liquid NSE F&amp;O stocks &amp; indices by live EMA-9/21, RSI-14, and VWAP momentum and shows the Top 10 setups. Always verify exact option premiums on your broker app.
     </div>
 
     <div id="cardsContainer"></div>
@@ -300,28 +167,21 @@
   <script>
     var allPositions = [];
     var currentFilter = "ALL";
-    var DEFAULT_API = "http://127.0.0.1:8000/api/snapshot";
+    var DEFAULT_API = "";
 
     function getSavedApi() {
-      try {
-        return localStorage.getItem("nse_fo_api_url") || DEFAULT_API;
-      } catch (e) {
-        return DEFAULT_API;
-      }
+      try { return localStorage.getItem("nse_fo_api_url") || DEFAULT_API; } catch (e) { return DEFAULT_API; }
     }
 
     function toggleConfig() {
       var box = document.getElementById("configBox");
-      var inp = document.getElementById("apiUrlInput");
-      inp.value = getSavedApi();
+      document.getElementById("apiUrlInput").value = getSavedApi();
       box.classList.toggle("open");
     }
 
     function saveApiUrl() {
       var val = document.getElementById("apiUrlInput").value.trim();
-      try {
-        localStorage.setItem("nse_fo_api_url", val || DEFAULT_API);
-      } catch (e) {}
+      try { localStorage.setItem("nse_fo_api_url", val); } catch (e) {}
       document.getElementById("configBox").classList.remove("open");
       runScan();
     }
@@ -334,9 +194,7 @@
         return day + " " + months[d.getMonth()] + " " + d.getFullYear();
       }
       var nextThu = new Date(now);
-      var daysUntilThu = (4 - now.getDay() + 7) % 7 || 7;
-      nextThu.setDate(now.getDate() + daysUntilThu);
-
+      nextThu.setDate(now.getDate() + ((4 - now.getDay() + 7) % 7 || 7));
       var monthly = new Date(now.getFullYear(), now.getMonth() + 1, 0);
       while (monthly.getDay() !== 4) monthly.setDate(monthly.getDate() - 1);
       if (monthly < now) {
@@ -346,9 +204,9 @@
       return { weekly: fmt(nextThu), monthly: fmt(monthly) };
     }
 
-    function buildModelPositions(liveItems) {
+    function getFallbackPositions() {
       var exp = getNextExpiries();
-      var templates = [
+      return [
         { symbol: "NIFTY 50", opt: "CE", type: "Intraday", strike: "24,200 CE", expiry: exp.weekly, lot: 75, buy: 142.00, sell: 185.00, sl: 118.00, duration: "1-3 hrs" },
         { symbol: "BANKNIFTY", opt: "CE", type: "Intraday", strike: "51,800 CE", expiry: exp.weekly, lot: 30, buy: 295.00, sell: 380.00, sl: 248.00, duration: "1-4 hrs" },
         { symbol: "RELIANCE", opt: "CE", type: "BTST", strike: "1,300 CE", expiry: exp.monthly, lot: 500, buy: 28.50, sell: 38.00, sl: 23.00, duration: "Overnight" },
@@ -360,32 +218,6 @@
         { symbol: "TATAMOTORS", opt: "CE", type: "BTST", strike: "780 CE", expiry: exp.monthly, lot: 550, buy: 19.50, sell: 26.50, sl: 15.80, duration: "Overnight" },
         { symbol: "FINNIFTY", opt: "PE", type: "Delivery", strike: "23,600 PE", expiry: exp.monthly, lot: 65, buy: 168.00, sell: 235.00, sl: 132.00, duration: "2-5 days" }
       ];
-
-      if (Array.isArray(liveItems) && liveItems.length > 0) {
-        return templates.map(function (t) {
-          var match = null;
-          for (var i = 0; i < liveItems.length; i++) {
-            var x = liveItems[i];
-            if ((x.symbol || "").replace(/\s+/g, "").toUpperCase().indexOf(t.symbol.replace(/\s+/g, "")) !== -1) {
-              match = x;
-              break;
-            }
-          }
-          if (match && match.ltp) {
-            var isBearish = (match.signal || "").indexOf("SELL") !== -1;
-            var optType = isBearish ? "PE" : "CE";
-            var roundedStrike = Math.round(match.ltp / 50) * 50;
-            return {
-              symbol: t.symbol, opt: optType, type: t.type,
-              strike: roundedStrike.toLocaleString("en-IN") + " " + optType,
-              expiry: t.expiry, lot: t.lot, buy: t.buy, sell: t.sell, sl: t.sl,
-              duration: t.duration, liveLtp: match.ltp
-            };
-          }
-          return t;
-        }).slice(0, 10);
-      }
-      return templates.slice(0, 10);
     }
 
     function fmtINR(n) {
@@ -412,6 +244,16 @@
         var pct = (((p.sell - p.buy) / p.buy) * 100).toFixed(1);
         var dirCls = p.opt === "CE" ? "dir-ce" : "dir-pe";
         var spotText = p.liveLtp ? " &bull; Spot " + fmtINR(p.liveLtp) : "";
+        var techHtml = "";
+        if (typeof p.score !== "undefined") {
+          techHtml =
+            '<div class="tech-strip">' +
+              '<span class="tech-chip">Score: ' + p.score + '</span>' +
+              (p.signal ? '<span class="tech-chip">' + p.signal + '</span>' : '') +
+              (p.rsi14 ? '<span class="tech-chip">RSI ' + p.rsi14 + '</span>' : '') +
+              (p.vwap ? '<span class="tech-chip">VWAP ' + fmtINR(p.vwap) + '</span>' : '') +
+            '</div>';
+        }
 
         html +=
           '<div class="card">' +
@@ -425,6 +267,7 @@
               '</div>' +
               '<span class="type-tag ' + typeClass(p.type) + '">' + p.type + '</span>' +
             '</div>' +
+            techHtml +
             '<div class="price-grid">' +
               '<div><div class="metric-label">Buy</div><div class="metric-val">' + fmtINR(p.buy) + '</div></div>' +
               '<div><div class="metric-label">Target</div><div class="metric-val pos">' + fmtINR(p.sell) + '</div></div>' +
@@ -450,17 +293,19 @@
 
     function runScan() {
       var badge = document.getElementById("statusBadge");
-      badge.textContent = "SCAN OK";
+      var apiUrl = getSavedApi();
 
-      allPositions = buildModelPositions(null);
+      allPositions = getFallbackPositions();
       document.getElementById("lastScan").textContent = "Scan: " + new Date().toLocaleTimeString("en-IN");
-      document.getElementById("dataSource").textContent = "Snapshot Mode";
+      badge.textContent = "SNAPSHOT";
+      badge.classList.remove("live");
+      document.getElementById("dataSource").textContent = apiUrl ? "Connecting..." : "Snapshot Mode";
       renderCards();
 
-      var apiUrl = getSavedApi();
       if (typeof fetch !== "undefined" && apiUrl) {
         var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        var timer = controller ? setTimeout(function () { controller.abort(); }, 2500) : null;
+        // 45-second timeout to handle Render free-tier cold start
+        var timer = controller ? setTimeout(function () { controller.abort(); }, 45000) : null;
         fetch(apiUrl, controller ? { signal: controller.signal } : {})
           .then(function (res) {
             if (timer) clearTimeout(timer);
@@ -468,34 +313,39 @@
             return res.json();
           })
           .then(function (data) {
-            if (data && data.status === "live" && Array.isArray(data.items)) {
-              allPositions = buildModelPositions(data.items);
+            if (data && data.status === "live" && Array.isArray(data.items) && data.items.length > 0) {
+              allPositions = data.items;
               badge.textContent = "LIVE FEED";
-              document.getElementById("dataSource").textContent = "Live Backend";
+              badge.classList.add("live");
+              document.getElementById("lastScan").textContent = "Scan: " + (data.updated_at || new Date().toLocaleTimeString("en-IN"));
+              document.getElementById("dataSource").textContent = "Top 10 of " + (data.scanned_count || data.items.length) + " live";
               renderCards();
+            } else {
+              document.getElementById("dataSource").textContent = "Snapshot (Backend offline)";
             }
           })
           .catch(function () {
             if (timer) clearTimeout(timer);
+            document.getElementById("dataSource").textContent = "Snapshot (API unreachable)";
           });
       }
     }
 
     function exportCSV() {
-      var headers = ["#", "Underlying", "Trade Type", "Strike Price", "Expiry Date", "Lot Size", "Buy Price", "Sell Price", "Stop Loss", "Investment Needed", "Potential Profit", "Profit Margin %", "Expected Duration"];
+      var headers = ["#", "Underlying", "Trade Type", "Strike Price", "Expiry Date", "Lot Size", "Buy Price", "Sell Price", "Stop Loss", "Investment Needed", "Potential Profit", "Profit Margin %", "Expected Duration", "Score", "Signal", "RSI14"];
       var lines = [headers.join(",")];
       for (var i = 0; i < allPositions.length; i++) {
         var p = allPositions[i];
         var inv = (p.buy * p.lot).toFixed(2);
         var prof = ((p.sell - p.buy) * p.lot).toFixed(2);
         var pct = (((p.sell - p.buy) / p.buy) * 100).toFixed(2);
-        var row = [i + 1, p.symbol, p.type, p.strike, p.expiry, p.lot, p.buy, p.sell, p.sl, inv, prof, pct, p.duration];
+        var row = [i + 1, p.symbol, p.type, p.strike, p.expiry, p.lot, p.buy, p.sell, p.sl, inv, prof, pct, p.duration, p.score || "", p.signal || "", p.rsi14 || ""];
         lines.push(row.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(","));
       }
       var blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "NSE_FO_Mobile_Report.csv";
+      a.download = "NSE_FO_Dynamic_Top10.csv";
       a.click();
     }
 
