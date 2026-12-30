@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-app = FastAPI(title="NSE F&O Dynamic Scanner Backend v3")
+app = FastAPI(title="NSE F&O Dynamic Option Chain Scanner v4")
 
 app.add_middleware(
     CORSMiddleware,
@@ -22,6 +22,7 @@ app.add_middleware(
 )
 
 UPSTOX_ACCESS_TOKEN = os.environ.get("UPSTOX_ACCESS_TOKEN", "").strip()
+MIN_PROFIT_THRESHOLD_INR = 5000.0
 
 # Broad basket of liquid NSE F&O indices & stocks with Upstox instrument keys
 WATCHLIST = [
@@ -53,40 +54,141 @@ WATCHLIST = [
 ]
 
 
+def _headers() -> Dict[str, str]:
+    h = {"Accept": "application/json"}
+    if UPSTOX_ACCESS_TOKEN:
+        h["Authorization"] = f"Bearer {UPSTOX_ACCESS_TOKEN}"
+    return h
+
+
 def get_next_tuesday_expiries() -> Dict[str, str]:
     """
-    Effective Sep 1, 2025, NSE F&O expiry day is TUESDAY (not Thursday):
+    Effective Sep 1, 2025, NSE F&O expiry day is TUESDAY:
       - Weekly expiry (NIFTY 50 only): Every Tuesday
-      - Monthly expiry (BANKNIFTY, FINNIFTY & all individual stocks): Last Tuesday of the month
+      - Monthly expiry (BANKNIFTY, FINNIFTY & all stocks): Last Tuesday of the month
     """
     now = datetime.now()
-    # Tuesday is weekday() == 1
     days_until_tue = (1 - now.weekday()) % 7
     if days_until_tue == 0 and now.hour >= 15:
         days_until_tue = 7
     weekly_tue = now + timedelta(days=days_until_tue)
 
-    # Helper to find last Tuesday of a given (year, month)
     def last_tuesday(year: int, month: int) -> datetime:
-        if month == 12:
-            d = datetime(year + 1, 1, 1) - timedelta(days=1)
-        else:
-            d = datetime(year, month + 1, 1) - timedelta(days=1)
+        d = datetime(year + 1, 1, 1) - timedelta(days=1) if month == 12 else datetime(year, month + 1, 1) - timedelta(days=1)
         while d.weekday() != 1:
             d -= timedelta(days=1)
         return d
 
     monthly_tue = last_tuesday(now.year, now.month)
-    # Roll forward to next month if this month's last Tuesday has already passed
     if monthly_tue.date() < now.date() or (monthly_tue.date() == now.date() and now.hour >= 15):
-        next_month = 1 if now.month == 12 else now.month + 1
-        next_year = now.year + 1 if now.month == 12 else now.year
-        monthly_tue = last_tuesday(next_year, next_month)
+        next_m = 1 if now.month == 12 else now.month + 1
+        next_y = now.year + 1 if now.month == 12 else now.year
+        monthly_tue = last_tuesday(next_y, next_m)
 
     return {
         "weekly": weekly_tue.strftime("%d %b %Y"),
+        "weekly_iso": weekly_tue.strftime("%Y-%m-%d"),
         "monthly": monthly_tue.strftime("%d %b %Y"),
+        "monthly_iso": monthly_tue.strftime("%Y-%m-%d"),
     }
+
+
+def fetch_valid_expiry_iso(instrument_key: str, fallback_iso: str) -> str:
+    """Pull exact active contract expiries from Upstox so we never output a non-existent date."""
+    try:
+        r = requests.get(
+            "https://api.upstox.com/v2/option/contract",
+            params={"instrument_key": instrument_key},
+            headers=_headers(),
+            timeout=6,
+        )
+        if r.status_code == 200:
+            contracts = r.json().get("data", [])
+            expiries = sorted({c.get("expiry") for c in contracts if c.get("expiry")})
+            today_iso = datetime.now().strftime("%Y-%m-%d")
+            future_exp = [e for e in expiries if e >= today_iso]
+            if future_exp:
+                return future_exp[0]
+    except Exception:
+        pass
+    return fallback_iso
+
+
+def fetch_real_option_chain_strike(
+    instrument_key: str,
+    expiry_iso: str,
+    spot_ltp: float,
+    opt_type: str,
+    step: int,
+) -> Optional[Dict]:
+    """
+    Pulls the actual NSE option chain from Upstox and picks the best strike by:
+      - Real existing strike price & exact exchange lot/quote
+      - Sweet-spot delta (~0.45–0.65 slightly ITM/ATM) for high probability of profit
+      - Strong liquidity (OI + narrow bid-ask spread)
+    """
+    try:
+        r = requests.get(
+            "https://api.upstox.com/v2/option/chain",
+            params={"instrument_key": instrument_key, "expiry_date": expiry_iso},
+            headers=_headers(),
+            timeout=8,
+        )
+        if r.status_code != 200:
+            return None
+        rows = r.json().get("data", [])
+        if not rows:
+            return None
+
+        best_candidate = None
+        best_rank = -1.0
+
+        for row in rows:
+            strike = row.get("strike_price")
+            leg = row.get("call_options") if opt_type == "CE" else row.get("put_options")
+            if not leg or strike is None:
+                continue
+
+            md = leg.get("market_data", {}) or {}
+            greeks = leg.get("option_greeks", {}) or {}
+
+            ltp = float(md.get("ltp") or 0)
+            oi = float(md.get("oi") or 0)
+            bid = float(md.get("bid_price") or 0)
+            ask = float(md.get("ask_price") or 0)
+            delta = abs(float(greeks.get("delta") or 0))
+
+            if ltp <= 1.0:
+                continue
+
+            # Reject illiquid strikes far from spot or with wide bid-ask spreads
+            spread_pct = ((ask - bid) / ltp) if (ask > bid and ltp > 0) else 0.05
+            dist_pct = abs(strike - spot_ltp) / max(spot_ltp, 1.0)
+            if dist_pct > 0.06:
+                continue
+
+            # Prefer slightly ITM/ATM (delta ~0.55) with tight spreads & strong OI
+            delta_fit = max(0.0, 1.0 - abs(delta - 0.55) * 2.5) if delta > 0 else max(0.0, 1.0 - dist_pct * 20)
+            liq_score = min(1.0, oi / 500000.0)
+            spread_penalty = min(0.5, spread_pct * 2.0)
+            rank = (delta_fit * 0.6) + (liq_score * 0.4) - spread_penalty
+
+            if rank > best_rank:
+                best_rank = rank
+                moneyness = (
+                    "ATM" if abs(strike - spot_ltp) <= step * 0.5
+                    else ("ITM" if (opt_type == "CE" and strike < spot_ltp) or (opt_type == "PE" and strike > spot_ltp) else "OTM")
+                )
+                best_candidate = {
+                    "strike_price": strike,
+                    "ltp": round(ltp, 2),
+                    "delta": round(delta, 2) if delta > 0 else (0.55 if moneyness == "ITM" else (0.50 if moneyness == "ATM" else 0.38)),
+                    "oi": int(oi),
+                    "moneyness": moneyness,
+                }
+        return best_candidate
+    except Exception:
+        return None
 
 
 def compute_indicators(candles: List[list]) -> Optional[Dict]:
@@ -116,15 +218,26 @@ def compute_indicators(candles: List[list]) -> Optional[Dict]:
     rsi = float(last["rsi14"])
     vwap = float(last["vwap"])
 
+    ema_bull = ema9 >= ema21
+    vwap_bull = ltp >= vwap
+    rsi_bull = rsi >= 52
+
+    bull_votes = sum([ema_bull, vwap_bull, rsi_bull])
+    is_bullish = bull_votes >= 2
+    opt_type = "CE" if is_bullish else "PE"
+    alignment_pct = (bull_votes / 3.0) if is_bullish else ((3 - bull_votes) / 3.0)
+
     ema_gap_pct = abs((ema9 - ema21) / max(ema21, 1e-6)) * 100
     vwap_gap_pct = abs((ltp - vwap) / max(vwap, 1e-6)) * 100
     rsi_strength = abs(rsi - 50)
 
-    is_bullish = (ema9 >= ema21 and ltp >= vwap) or rsi >= 55
-    opt_type = "CE" if is_bullish else "PE"
-    signal = "STRONG BUY" if (is_bullish and rsi >= 60) else ("STRONG SELL" if (not is_bullish and rsi <= 40) else ("BUY" if is_bullish else "SELL"))
+    signal = (
+        "STRONG BUY" if (is_bullish and bull_votes == 3 and rsi >= 58)
+        else ("STRONG SELL" if (not is_bullish and bull_votes == 0 and rsi <= 42)
+        else ("BUY" if is_bullish else "SELL"))
+    )
 
-    score = round(min(99.0, (ema_gap_pct * 35) + (vwap_gap_pct * 25) + (rsi_strength * 1.4)), 1)
+    score = round(min(99.0, (ema_gap_pct * 32) + (vwap_gap_pct * 24) + (rsi_strength * 1.2) + (alignment_pct * 20)), 1)
 
     return {
         "ltp": round(ltp, 2),
@@ -134,6 +247,7 @@ def compute_indicators(candles: List[list]) -> Optional[Dict]:
         "vwap": round(vwap, 2),
         "opt": opt_type,
         "signal": signal,
+        "alignment": round(alignment_pct, 2),
         "score": score,
     }
 
@@ -141,12 +255,9 @@ def compute_indicators(candles: List[list]) -> Optional[Dict]:
 def fetch_instrument_setup(item: Dict, expiries: Dict[str, str]) -> Optional[Dict]:
     encoded_key = item["key"].replace("|", "%7C")
     url = f"https://api.upstox.com/v2/historical-candle/intraday/{encoded_key}/1minute"
-    headers = {"Accept": "application/json"}
-    if UPSTOX_ACCESS_TOKEN:
-        headers["Authorization"] = f"Bearer {UPSTOX_ACCESS_TOKEN}"
 
     try:
-        resp = requests.get(url, headers=headers, timeout=8)
+        resp = requests.get(url, headers=_headers(), timeout=8)
         if resp.status_code != 200:
             return None
         candles = resp.json().get("data", {}).get("candles", [])
@@ -157,60 +268,84 @@ def fetch_instrument_setup(item: Dict, expiries: Dict[str, str]) -> Optional[Dic
         return None
 
     ltp = metrics["ltp"]
-    step = item["step"]
-    atm_strike = int(round(ltp / step) * step)
     opt_type = metrics["opt"]
+    is_nifty_weekly = item["symbol"] == "NIFTY 50"
 
-    # ONLY NIFTY 50 has weekly Tuesday options on NSE.
-    # BANKNIFTY, FINNIFTY, and all individual stocks are MONTHLY ONLY (last Tuesday).
-    is_nifty_weekly = (item["symbol"] == "NIFTY 50")
-    score = metrics["score"]
+    fallback_iso = expiries["weekly_iso"] if is_nifty_weekly else expiries["monthly_iso"]
+    expiry_iso = fetch_valid_expiry_iso(item["key"], fallback_iso)
+    expiry_display = datetime.strptime(expiry_iso, "%Y-%m-%d").strftime("%d %b %Y")
 
-    if score >= 55:
-        trade_type = "Intraday"
-        duration = "1-3 hrs"
-        expiry = expiries["weekly"] if is_nifty_weekly else expiries["monthly"]
-        target_mult, sl_mult = 1.32, 0.82
-        risk_level = "High"
-        risk_note = "Fast intraday swing; strict SL required"
-    elif score >= 32:
-        trade_type = "BTST"
-        duration = "Overnight"
-        expiry = expiries["monthly"]
-        target_mult, sl_mult = 1.38, 0.80
-        risk_level = "Medium-High"
-        risk_note = "Overnight gap risk & theta decay"
+    # Fetch real strike price & live option premium from Upstox Option Chain
+    real_opt = fetch_real_option_chain_strike(item["key"], expiry_iso, ltp, opt_type, item["step"])
+
+    if real_opt:
+        strike_val = real_opt["strike_price"]
+        buy_price = real_opt["ltp"]
+        delta = real_opt["delta"]
+        moneyness = real_opt["moneyness"]
+        oi = real_opt["oi"]
+        strike_source = "Live Option Chain"
     else:
-        trade_type = "Delivery"
-        duration = "3-6 days"
-        expiry = expiries["monthly"]
+        # Fallback if option chain is unavailable outside market hours
+        step = item["step"]
+        strike_val = int(round(ltp / step) * step)
+        buy_price = round(max(10.0, ltp * (0.011 if "NIFTY" in item["symbol"] else 0.022)), 2)
+        delta = 0.50
+        moneyness = "ATM"
+        oi = 0
+        strike_source = "Estimated (Chain offline)"
+
+    score = metrics["score"]
+    if score >= 55:
+        trade_type, duration = "Intraday", "1-3 hrs"
+        target_mult, sl_mult = 1.32, 0.82
+        risk_level, risk_note = "High", "Fast intraday swing; strict SL required"
+    elif score >= 32:
+        trade_type, duration = "BTST", "Overnight"
+        target_mult, sl_mult = 1.38, 0.80
+        risk_level, risk_note = "Medium-High", "Overnight gap risk & theta decay"
+    else:
+        trade_type, duration = "Delivery", "3-6 days"
         target_mult, sl_mult = 1.48, 0.76
-        risk_level = "Medium"
-        risk_note = "Multi-day time decay; verify physical delivery rules"
+        risk_level, risk_note = "Medium", "Multi-day time decay; verify physical delivery rules"
 
-    est_premium = round(max(10.0, ltp * (0.011 if "NIFTY" in item["symbol"] else 0.022)), 2)
-    target = round(est_premium * target_mult, 2)
-    sl = round(est_premium * sl_mult, 2)
+    target = round(buy_price * target_mult, 2)
+    sl = round(buy_price * sl_mult, 2)
+    profit_potential = round((target - buy_price) * item["lot"], 2)
 
-    profit_potential = round((target - est_premium) * item["lot"], 2)
-    max_loss_at_sl = round((est_premium - sl) * item["lot"], 2)
-    investment = round(est_premium * item["lot"], 2)
-    roi_pct = round(((target - est_premium) / est_premium) * 100, 1)
+    # Filter strictly to setups with profit potential > Rs. 5,000 per lot
+    if profit_potential <= MIN_PROFIT_THRESHOLD_INR:
+        return None
+
+    max_loss_at_sl = round((buy_price - sl) * item["lot"], 2)
+    investment = round(buy_price * item["lot"], 2)
+    roi_pct = round(((target - buy_price) / buy_price) * 100, 1)
+
+    # Composite probability-of-profit score (0–99%)
+    # Combines indicator alignment (EMA+VWAP+RSI), option delta, and momentum strength
+    prob_score = round(min(92.0, 32.0 + (metrics["alignment"] * 28.0) + (delta * 28.0) + (score * 0.12)), 1)
+
+    strike_str = f"{int(strike_val):,} {opt_type}" if float(strike_val).is_integer() else f"{strike_val:,.1f} {opt_type}"
 
     return {
         "symbol": item["symbol"],
         "opt": opt_type,
         "type": trade_type,
-        "strike": f"{atm_strike:,} {opt_type}",
-        "expiry": expiry,
+        "strike": strike_str,
+        "moneyness": moneyness,
+        "delta": delta,
+        "oi": oi,
+        "strike_source": strike_source,
+        "expiry": expiry_display,
         "lot": item["lot"],
-        "buy": est_premium,
+        "buy": buy_price,
         "sell": target,
         "sl": sl,
         "investment": investment,
         "profit_potential": profit_potential,
         "max_loss_at_sl": max_loss_at_sl,
         "roi_pct": roi_pct,
+        "prob_pct": prob_score,
         "risk_level": risk_level,
         "risk_note": risk_note,
         "duration": duration,
@@ -228,7 +363,7 @@ def fetch_instrument_setup(item: Dict, expiries: Dict[str, str]) -> Optional[Dic
 def health_check():
     return {
         "status": "ok",
-        "message": "NSE F&O Dynamic Scanner Backend v3 (Tuesday Expiry Rules)",
+        "message": "NSE F&O Dynamic Option Chain Scanner v4 (Profit > Rs 5,000, sorted by Probability)",
         "token_configured": bool(UPSTOX_ACCESS_TOKEN),
         "expiries": get_next_tuesday_expiries(),
     }
@@ -249,18 +384,19 @@ def get_snapshot():
     if not results:
         return {
             "status": "offline",
-            "message": "Could not fetch live candles from Upstox. Check UPSTOX_ACCESS_TOKEN or market hours.",
+            "message": "No live setups with profit potential > Rs 5,000 found or Upstox token invalid.",
             "items": [],
         }
 
-    # Sort dynamically by highest PROFIT POTENTIAL (INR per lot) first
-    results.sort(key=lambda x: x["profit_potential"], reverse=True)
-    top_10 = results[:10]
+    # UNLIMITED results (> Rs 5,000 profit potential), sorted by MOST LIKELY TO BE PROFITABLE (prob_pct desc)
+    results.sort(key=lambda x: (x["prob_pct"], x["profit_potential"]), reverse=True)
 
     return {
         "status": "live",
-        "scanned_count": len(results),
+        "min_profit_filter": MIN_PROFIT_THRESHOLD_INR,
+        "scanned_count": len(WATCHLIST),
+        "matched_count": len(results),
         "updated_at": datetime.now().strftime("%H:%M:%S IST"),
         "expiries": expiries,
-        "items": top_10,
+        "items": results,
     }

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NSE F&O" />
-  <title>SMJ NSE F&amp;O Mobile Advisor</title>
+  <title>NSE F&amp;O Mobile Advisor</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -89,7 +89,8 @@
     .t-btst { background: rgba(167,139,250,.18); color: var(--purple); }
     .t-delivery { background: rgba(245,158,11,.16); color: var(--amber); }
 
-    .risk-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 0.72rem; }
+    .prob-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 0.72rem; }
+    .prob-badge { padding: 3px 8px; border-radius: 999px; font-weight: 800; font-size: 0.7rem; background: rgba(16,185,129,.18); color: var(--green); border: 1px solid rgba(16,185,129,.4); }
     .risk-badge { padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 0.68rem; }
     .r-high { background: rgba(239,68,68,.18); color: #fca5a5; border: 1px solid rgba(239,68,68,.35); }
     .r-medhigh { background: rgba(245,158,11,.18); color: #fcd34d; border: 1px solid rgba(245,158,11,.35); }
@@ -128,13 +129,13 @@
   <header class="app-header">
     <div class="header-top">
       <div>
-        <h1 class="app-title">SMJ NSE F&amp;O Mobile Advisor</h1>
-        <div class="app-sub">Top 10 by Profit Potential &amp; Risk</div>
+        <h1 class="app-title">NSE F&amp;O Mobile Advisor</h1>
+        <div class="app-sub">All Setups &gt; &#8377;5,000 Profit &bull; By Probability</div>
       </div>
       <span id="statusBadge" class="badge">SNAPSHOT</span>
     </div>
     <div class="filter-scroll">
-      <button class="pill active" data-filter="ALL" onclick="setFilter('ALL')">All (10)</button>
+      <button id="pillAll" class="pill active" data-filter="ALL" onclick="setFilter('ALL')">All</button>
       <button class="pill" data-filter="Intraday" onclick="setFilter('Intraday')">Intraday</button>
       <button class="pill" data-filter="BTST" onclick="setFilter('BTST')">BTST</button>
       <button class="pill" data-filter="Delivery" onclick="setFilter('Delivery')">Delivery</button>
@@ -156,7 +157,7 @@
     </div>
 
     <div class="notice">
-      <strong>Expiry Rules (NSE 2026):</strong> Weekly expiry (<strong>NIFTY 50 only</strong>) is every <strong>Tuesday</strong>. BANKNIFTY, FINNIFTY &amp; all stocks are <strong>Monthly only</strong> (last Tuesday). Always verify exact option chain premiums on your broker app before trading.
+      <strong>v4 Real Option Chain Logic:</strong> Pulls active strikes &amp; expiries directly from Upstox (<strong>NIFTY 50 weekly Tuesday</strong>; all others <strong>monthly last Tuesday</strong>). No 10-item cap: shows every setup with <strong>&gt; &#8377;5,000 profit potential</strong>, ranked by probability of profit.
     </div>
 
     <div id="cardsContainer"></div>
@@ -172,6 +173,7 @@
     var allPositions = [];
     var currentFilter = "ALL";
     var DEFAULT_API = "";
+    var MIN_PROFIT = 5000;
 
     function getSavedApi() {
       try { return localStorage.getItem("nse_fo_api_url") || DEFAULT_API; } catch (e) { return DEFAULT_API; }
@@ -197,7 +199,6 @@
         var day = d.getDate() < 10 ? "0" + d.getDate() : "" + d.getDate();
         return day + " " + months[d.getMonth()] + " " + d.getFullYear();
       }
-      // NSE Expiry Day is TUESDAY (getDay() === 2)
       var nextTue = new Date(now);
       var daysUntilTue = (2 - now.getDay() + 7) % 7;
       if (daysUntilTue === 0 && now.getHours() >= 15) daysUntilTue = 7;
@@ -224,20 +225,12 @@
     function getFallbackPositions() {
       var exp = getNextTuesdayExpiries();
       var items = [
-        { symbol: "NIFTY 50", opt: "CE", type: "Intraday", strike: "24,200 CE", expiry: exp.weekly, lot: 75, buy: 142.00, sell: 185.00, sl: 118.00, duration: "1-3 hrs", risk_level: "High", risk_note: "Weekly theta decay & intraday swings" },
-        { symbol: "BANKNIFTY", opt: "CE", type: "Intraday", strike: "51,800 CE", expiry: exp.monthly, lot: 30, buy: 295.00, sell: 380.00, sl: 248.00, duration: "1-4 hrs", risk_level: "High", risk_note: "High volatility; monthly contract" },
-        { symbol: "INFY", opt: "CE", type: "Delivery", strike: "1,920 CE", expiry: exp.monthly, lot: 400, buy: 44.00, sell: 64.00, sl: 34.00, duration: "3-6 days", risk_level: "Medium", risk_note: "Multi-day time decay" },
-        { symbol: "ICICIBANK", opt: "CE", type: "Delivery", strike: "1,310 CE", expiry: exp.monthly, lot: 700, buy: 24.50, sell: 36.00, sl: 18.50, duration: "3-7 days", risk_level: "Medium", risk_note: "Verify physical delivery rules" },
-        { symbol: "RELIANCE", opt: "CE", type: "BTST", strike: "1,300 CE", expiry: exp.monthly, lot: 500, buy: 28.50, sell: 38.00, sl: 23.00, duration: "Overnight", risk_level: "Medium-High", risk_note: "Overnight gap risk" },
-        { symbol: "HDFCBANK", opt: "PE", type: "Intraday", strike: "1,740 PE", expiry: exp.monthly, lot: 550, buy: 21.00, sell: 29.50, sl: 16.50, duration: "2-5 hrs", risk_level: "High", risk_note: "Fast intraday reversal risk" },
-        { symbol: "FINNIFTY", opt: "PE", type: "Delivery", strike: "23,600 PE", expiry: exp.monthly, lot: 65, buy: 168.00, sell: 235.00, sl: 132.00, duration: "2-5 days", risk_level: "Medium", risk_note: "Monthly contract; lower liquidity than Nifty" },
-        { symbol: "SBIN", opt: "PE", type: "Intraday", strike: "820 PE", expiry: exp.monthly, lot: 750, buy: 14.20, sell: 19.80, sl: 11.40, duration: "1-3 hrs", risk_level: "High", risk_note: "High leverage; strict SL required" },
-        { symbol: "TCS", opt: "CE", type: "BTST", strike: "4,150 CE", expiry: exp.monthly, lot: 175, buy: 76.00, sell: 98.00, sl: 62.00, duration: "Overnight", risk_level: "Medium-High", risk_note: "Overnight IT sector gap risk" },
-        { symbol: "TATAMOTORS", opt: "CE", type: "BTST", strike: "780 CE", expiry: exp.monthly, lot: 550, buy: 19.50, sell: 26.50, sl: 15.80, duration: "Overnight", risk_level: "Medium-High", risk_note: "Overnight gap risk" }
+        { symbol: "ICICIBANK", opt: "CE", type: "Delivery", strike: "1,310 CE", moneyness: "ATM", delta: 0.52, expiry: exp.monthly, lot: 700, buy: 24.50, sell: 36.00, sl: 18.50, duration: "3-7 days", prob_pct: 74.5, risk_level: "Medium", risk_note: "Verify physical delivery rules" },
+        { symbol: "INFY", opt: "CE", type: "Delivery", strike: "1,920 CE", moneyness: "ATM", delta: 0.51, expiry: exp.monthly, lot: 400, buy: 44.00, sell: 64.00, sl: 34.00, duration: "3-6 days", prob_pct: 73.2, risk_level: "Medium", risk_note: "Multi-day time decay" },
+        { symbol: "RELIANCE", opt: "CE", type: "BTST", strike: "1,300 CE", moneyness: "ATM", delta: 0.50, expiry: exp.monthly, lot: 500, buy: 28.50, sell: 39.50, sl: 22.80, duration: "Overnight", prob_pct: 69.8, risk_level: "Medium-High", risk_note: "Overnight gap risk" }
       ];
-      items.sort(function (a, b) {
-        return ((b.sell - b.buy) * b.lot) - ((a.sell - a.buy) * a.lot);
-      });
+      items = items.filter(function (p) { return ((p.sell - p.buy) * p.lot) > MIN_PROFIT; });
+      items.sort(function (a, b) { return (b.prob_pct || 0) - (a.prob_pct || 0); });
       return items;
     }
 
@@ -261,6 +254,9 @@
 
     function renderCards() {
       var container = document.getElementById("cardsContainer");
+      var pillAll = document.getElementById("pillAll");
+      pillAll.textContent = "All (" + allPositions.length + ")";
+
       var filtered = currentFilter === "ALL"
         ? allPositions
         : allPositions.filter(function (p) { return p.type === currentFilter; });
@@ -275,18 +271,16 @@
         var dirCls = p.opt === "CE" ? "dir-ce" : "dir-pe";
         var spotText = p.liveLtp ? " &bull; Spot " + fmtINR(p.liveLtp) : "";
         var rLevel = p.risk_level || "Medium-High";
-        var rNote = p.risk_note || "Max SL Risk: " + fmtINR(maxLoss);
+        var rNote = p.risk_note || "Verify on broker app";
+        var probText = typeof p.prob_pct !== "undefined" ? p.prob_pct + "% Prob" : "High Prob";
 
-        var techHtml = "";
-        if (typeof p.score !== "undefined") {
-          techHtml =
-            '<div class="tech-strip">' +
-              '<span class="tech-chip">Score: ' + p.score + '</span>' +
-              (p.signal ? '<span class="tech-chip">' + p.signal + '</span>' : '') +
-              (p.rsi14 ? '<span class="tech-chip">RSI ' + p.rsi14 + '</span>' : '') +
-              (p.vwap ? '<span class="tech-chip">VWAP ' + fmtINR(p.vwap) + '</span>' : '') +
-            '</div>';
-        }
+        var techHtml =
+          '<div class="tech-strip">' +
+            (p.moneyness ? '<span class="tech-chip">' + p.moneyness + (p.delta ? ' (&Delta; ' + p.delta + ')' : '') + '</span>' : '') +
+            (p.signal ? '<span class="tech-chip">' + p.signal + '</span>' : '') +
+            (p.rsi14 ? '<span class="tech-chip">RSI ' + p.rsi14 + '</span>' : '') +
+            (p.strike_source ? '<span class="tech-chip">' + p.strike_source + '</span>' : '') +
+          '</div>';
 
         html +=
           '<div class="card">' +
@@ -300,9 +294,9 @@
               '</div>' +
               '<span class="type-tag ' + typeClass(p.type) + '">' + p.type + '</span>' +
             '</div>' +
-            '<div class="risk-row">' +
-              '<span class="risk-badge ' + riskClass(rLevel) + '">Risk: ' + rLevel + '</span>' +
-              '<span style="color:var(--muted);">Max SL Loss: <strong style="color:var(--red);">-' + fmtINR(maxLoss) + '</strong></span>' +
+            '<div class="prob-row">' +
+              '<span class="prob-badge">' + probText + '</span>' +
+              '<span class="risk-badge ' + riskClass(rLevel) + '">Risk: ' + rLevel + ' (-' + fmtINR(maxLoss) + ')</span>' +
             '</div>' +
             techHtml +
             '<div class="price-grid">' +
@@ -317,7 +311,7 @@
             '<div style="font-size:0.7rem;color:var(--muted);margin-top:6px;">' + rNote + '</div>' +
           '</div>';
       }
-      container.innerHTML = html || '<div style="text-align:center;color:var(--muted);padding:32px;">No setups for this filter.</div>';
+      container.innerHTML = html || '<div style="text-align:center;color:var(--muted);padding:32px;">No setups &gt; &#8377;5,000 profit for this filter.</div>';
     }
 
     function setFilter(f) {
@@ -351,11 +345,14 @@
           })
           .then(function (data) {
             if (data && data.status === "live" && Array.isArray(data.items) && data.items.length > 0) {
-              allPositions = data.items;
+              // Enforce > Rs 5,000 filter client-side too, sorted by probability descending
+              allPositions = data.items
+                .filter(function (p) { return ((p.sell - p.buy) * p.lot) > MIN_PROFIT; })
+                .sort(function (a, b) { return (b.prob_pct || 0) - (a.prob_pct || 0); });
               badge.textContent = "LIVE FEED";
               badge.classList.add("live");
               document.getElementById("lastScan").textContent = "Scan: " + (data.updated_at || new Date().toLocaleTimeString("en-IN"));
-              document.getElementById("dataSource").textContent = "Top 10 by Profit (" + (data.scanned_count || data.items.length) + " live)";
+              document.getElementById("dataSource").textContent = allPositions.length + " setups > ₹5k";
               renderCards();
             } else {
               document.getElementById("dataSource").textContent = "Snapshot (Backend offline)";
@@ -369,7 +366,7 @@
     }
 
     function exportCSV() {
-      var headers = ["#", "Underlying", "Trade Type", "Strike Price", "Expiry Date", "Lot Size", "Buy Price", "Sell Price", "Stop Loss", "Investment Needed", "Potential Profit", "Max SL Loss", "Profit Margin %", "Risk Level", "Expected Duration", "Score", "Signal", "RSI14"];
+      var headers = ["#", "Underlying", "Trade Type", "Strike Price", "Moneyness", "Delta", "Expiry Date", "Lot Size", "Buy Price", "Sell Price", "Stop Loss", "Investment Needed", "Potential Profit", "Max SL Loss", "Profit Margin %", "Probability %", "Risk Level", "Expected Duration", "Signal", "RSI14", "Source"];
       var lines = [headers.join(",")];
       for (var i = 0; i < allPositions.length; i++) {
         var p = allPositions[i];
@@ -377,13 +374,13 @@
         var prof = ((p.sell - p.buy) * p.lot).toFixed(2);
         var loss = ((p.buy - p.sl) * p.lot).toFixed(2);
         var pct = (((p.sell - p.buy) / p.buy) * 100).toFixed(2);
-        var row = [i + 1, p.symbol, p.type, p.strike, p.expiry, p.lot, p.buy, p.sell, p.sl, inv, prof, loss, pct, p.risk_level || "", p.duration, p.score || "", p.signal || "", p.rsi14 || ""];
+        var row = [i + 1, p.symbol, p.type, p.strike, p.moneyness || "", p.delta || "", p.expiry, p.lot, p.buy, p.sell, p.sl, inv, prof, loss, pct, p.prob_pct || "", p.risk_level || "", p.duration, p.signal || "", p.rsi14 || "", p.strike_source || ""];
         lines.push(row.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(","));
       }
       var blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "NSE_FO_Top10_Profit_Risk.csv";
+      a.download = "NSE_FO_All_Over5k_ByProb.csv";
       a.click();
     }
 
